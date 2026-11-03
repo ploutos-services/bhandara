@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="t">
+  <title id="t">Bhandara — an open closet, clothes hung on one side and folded on the shelves of the other</title>
+  <g fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <!-- the closet and its middle panel -->
+    <path d="M14 12 H114 V118 H14 Z"/>
+    <path d="M64 12 V118"/>
+    <!-- the rail, two hooks and two coats on their hangers -->
+    <path d="M22 26 H56"/>
+    <path d="M30 26 V33 M50 26 V33"/>
+    <path d="M24 42 L30 34 L36 42 V80 H24 Z M44 42 L50 34 L56 42 V80 H44 Z"/>
+    <!-- the drawer under the coats -->
+    <path d="M14 92 H64 M35 105 H43"/>
+    <!-- the shelves, and folded clothes stacked on each -->
+    <path d="M64 46 H114 M64 82 H114"/>
+    <path d="M73 38 H86 M73 30 H86 M93 38 H106 M93 30 H106"/>
+    <path d="M73 74 H86 M73 66 H86 M93 74 H106 M93 66 H106"/>
+    <path d="M73 110 H86 M73 102 H86 M93 110 H106 M93 102 H106"/>
+  </g>
+</svg>

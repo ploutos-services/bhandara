@@ -1,3 +1,5 @@
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="mark/bhandara.svg"><img src="mark/bhandara-dark.svg" width="112" alt="bhandara's mark: an open closet, clothes hung on one side and folded on the shelves of the other"></picture></p>
+
 # bhandara
 
 A file store for a group of applications that each run in several environments — production,
