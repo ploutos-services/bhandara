@@ -1,3 +1,5 @@
 __pycache__/
 venv/
 *.pyc
+# the settings a deployment keeps beside the code
+.env
