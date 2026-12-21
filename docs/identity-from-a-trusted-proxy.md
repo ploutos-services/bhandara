@@ -22,8 +22,8 @@ whose CN has the `app@env` shape, so a general-purpose CA lets anyone it has iss
 Revocation is the proxy's: with nginx, `ssl_crl`. Two consequences of the access model to weigh
 when issuing:
 
-- every identity, in any environment, can read every production blob — a `dev` certificate is not
-  a lesser one for reading;
+- an application's identity in any environment can read that application's production blobs — for
+  reading, its `dev` certificate is not a lesser one. It reads no other application's;
 - the operator is recognised by its application name alone, in any environment: issue that name to
   your scheduled gc job and nobody else.
 

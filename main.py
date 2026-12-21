@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import logging
@@ -20,8 +21,14 @@ MINIO_URL = os.environ.get("MINIO_URL", "http://localhost:9000")
 MINIO_KEY = os.environ["MINIO_ACCESS_KEY"]
 MINIO_SEC = os.environ["MINIO_SECRET_KEY"]
 BUCKET    = os.environ.get("MINIO_BUCKET", "storage")
+# The default backend's SSE-C key (optional; see sse_c_key below). Set when `default` moves to a server that seals
+# objects with our key (a move that keeps the bucket name).
+MINIO_SSE_C_KEY = os.environ.get("MINIO_SSE_C_KEY", "")
+# A CA bundle for the S3 endpoints (optional): a private CA's, for a backend whose certificate it signed. Unset = the
+# library's default trust.
+S3_CA_BUNDLE = os.environ.get("STORAGE_S3_CA_BUNDLE", "")
 # Named upload destinations beyond the default backend above. JSON object:
-#   {"<name>": {"endpoint_url": ..., "access_key": ..., "secret_key": ..., "bucket": ...}}
+#   {"<name>": {"endpoint_url": ..., "access_key": ..., "secret_key": ..., "bucket": ..., "sse_c_key": optional}}
 # "default" is implicit (the MINIO_* backend) and may not be redefined. Absent or empty means one
 # backend.
 BACKENDS_JSON = os.environ.get("STORAGE_BACKENDS_JSON", "{}")
@@ -106,6 +113,7 @@ def _s3_client(endpoint_url: str, access_key: str, secret_key: str):
         aws_secret_access_key=secret_key,
         config=Config(signature_version="s3v4"),
         region_name="us-east-1",
+        verify=S3_CA_BUNDLE or None,
     )
 
 
@@ -118,6 +126,33 @@ s3 = _s3_client(MINIO_URL, MINIO_KEY, MINIO_SEC)  # default backend
 # rather than mis-serve.
 _BACKENDS: dict = {"default": (s3, BUCKET)}
 _CLIENT_BY_BUCKET: dict = {BUCKET: s3}
+
+# ENCRYPTION AT REST BY THE BACKEND, WITH OUR KEY (SSE-C). A backend may carry `sse_c_key`: 32 random bytes,
+# base64. Every put and get on that backend's bucket then sends the key; the server encrypts on write and
+# decrypts on read, and does not keep it. Without the key the stored bytes, and every copy of the server's
+# data directory, are unreadable: a get without it, or with a wrong one, is refused. Measured on Garage v2.5.0.
+# A delete needs no key. A key that is not 32 bytes refuses to start: a bad key would write blobs that can never be read back.
+_SSE_BY_BUCKET: dict = {}
+
+
+def _sse_c(key_b64: str, backend: str) -> dict:
+    try:
+        raw = base64.b64decode(key_b64, validate=True)
+    except (ValueError, TypeError):
+        raise RuntimeError(f"backend '{backend}': sse_c_key is not base64")
+    if len(raw) != 32:
+        raise RuntimeError(f"backend '{backend}': sse_c_key is {len(raw)} bytes, SSE-C takes 32")
+    return {"SSECustomerAlgorithm": "AES256", "SSECustomerKey": raw}
+
+
+def sse_for_bucket(bucket: str) -> dict:
+    """The SSE-C arguments for ``bucket``'s backend; empty when it holds no key."""
+    return _SSE_BY_BUCKET.get(bucket, {})
+
+
+if MINIO_SSE_C_KEY:
+    _SSE_BY_BUCKET[BUCKET] = _sse_c(MINIO_SSE_C_KEY, "default")
+
 for _name, _cfg in json.loads(BACKENDS_JSON).items():
     if _name == "default":
         raise RuntimeError("STORAGE_BACKENDS_JSON may not redefine 'default'")
@@ -129,6 +164,8 @@ for _name, _cfg in json.loads(BACKENDS_JSON).items():
     _client = _s3_client(_cfg["endpoint_url"], _cfg["access_key"], _cfg["secret_key"])
     _BACKENDS[_name] = (_client, _bucket)
     _CLIENT_BY_BUCKET[_bucket] = _client
+    if _cfg.get("sse_c_key"):
+        _SSE_BY_BUCKET[_bucket] = _sse_c(_cfg["sse_c_key"], _name)
 
 
 def client_for_bucket(bucket: str):
@@ -167,7 +204,7 @@ NO_CERTIFICATE = ("this service takes a client certificate, not a bearer token â
 #
 # THE MODEL, enforced here:
 #     identity = (application, environment)
-#     read     = production blobs (any application's) + your own (app, environment)
+#     read     = your own application only: your (app, environment) + your app's production
 #     write    = your own (app, environment) only â€” no other target is expressible
 #     wipe     = non-production only; your own scope (the operator: any non-prod scope)
 
@@ -220,7 +257,9 @@ class Caller:
         self.env = env
 
     def read_where(self, col_sys="system_id", col_env="environment"):
-        return (f"(({col_sys} = %s AND {col_env} = ANY(%s)) OR {col_env} = ANY(%s))",
+        # Your own application only: your own environment plus your application's production
+        # holds. Another application's files are never readable.
+        return (f"({col_sys} = %s AND ({col_env} = ANY(%s) OR {col_env} = ANY(%s)))",
                 [self.app, _world_aliases(self.env), sorted(PROTECTED_ENVIRONMENTS)])
 
     def own_where(self, col_sys="system_id", col_env="environment"):
@@ -342,7 +381,7 @@ def _blob_download_response(conn, *, audit_key, bucket, object_key, compression,
     """Fetch bytes for a resolved ``(bucket, object_key)``, decompress if needed,
     audit the download, and return them as an attachment. Shared by the uuid and
     by-sha1 download paths so byte-serving lives in exactly one place."""
-    obj = client_for_bucket(bucket).get_object(Bucket=bucket, Key=object_key)
+    obj = client_for_bucket(bucket).get_object(Bucket=bucket, Key=object_key, **sse_for_bucket(bucket))
     data = obj["Body"].read()
     if compression == "zstd":
         data = zstandard.ZstdDecompressor().decompress(data)
@@ -418,6 +457,7 @@ async def upload_file(
                     Body=compressed,
                     ContentType=content_type,
                     ContentEncoding="zstd",
+                    **sse_for_bucket(bucket),
                 )
                 cur.execute(
                     "INSERT INTO content (sha1, bucket, object_key, size_bytes, compression)"

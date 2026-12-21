@@ -84,8 +84,12 @@ check("download by sha1 returns the raw bytes", r.status_code == 200 and r.conte
 
 y = b"published by production " + os.urandom(8)
 py = prod.post("/v1/files", files={"file": ("y.txt", y)}).json()
+r = demo.get(f"/v1/files/{py['uuid']}/download")
+check("an application's production blobs are readable by its other environments", r.status_code == 200 and r.content == y, r.status_code)
 r = other.get(f"/v1/files/{py['uuid']}/download")
-check("production blobs are readable by every application", r.status_code == 200 and r.content == y, r.status_code)
+check("another application cannot read a production blob (no fishing)", r.status_code == 404, r.status_code)
+r = other.get("/v1/files")
+check("nor list one", r.status_code == 200 and py["uuid"] not in r.text, r.status_code)
 r = other.post("/v1/files", files={"file": ("y.txt", y)})
 h = other.get(f"/v1/files/{py['uuid']}/holds").json()
 check("a second player holding the same bytes makes two holds", h.get("live_holds") == 2, h.get("live_holds"))

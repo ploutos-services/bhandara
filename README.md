@@ -6,10 +6,11 @@ A file store for a group of applications that each run in several environments �
 staging, development, and as many throwaway ones as you like — built around three things most
 stores will not do:
 
-- **Every environment reads production's files.** A staging or development copy of an application,
-  loaded with a restore of production's data, can open every file that data points to, straight
-  from production's store, without copying a byte. Writes stay in the caller's own environment, and
-  nothing outside production can change or remove a production file.
+- **An application's every environment reads its production files.** A staging or development copy of
+  an application, loaded with a restore of production's data, can open every file that data points to,
+  straight from production's store, without copying a byte. Writes stay in the caller's own
+  environment, and nothing outside production can change or remove a production file. No application
+  reads another application's files, in any environment.
 - **A restore cleans up after itself.** When you wipe and reload a non-production environment, one
   call releases every file that environment was holding (`POST /v1/scopes/release`), and the next
   collection deletes whatever no one else still holds. No orphaned test uploads pile up. Production
@@ -23,9 +24,9 @@ Underneath: identical bytes are stored once per backend however many application
 is deleted when nobody holds it any more, metadata lives in PostgreSQL, and every caller is
 identified by a client certificate — there are no tokens.
 
-This model suits whoever runs many environments of their own applications and trusts every one of
-them with production's files. It is a poor fit where development must be kept away from production
-data: see "Who may do what".
+This model suits whoever runs many environments of their own applications and trusts each
+application's development copy with that application's production files. It is a poor fit where
+development must be kept away from production data: see "Who may do what".
 
 ## Try it
 
@@ -55,16 +56,16 @@ are in the `certs` volume. The second line removes it all, certificates included
 
 | | |
 |---|---|
-| read | every blob held in `production` (or `prod`), whoever holds it, plus your own scope |
+| read | your own application only: your own scope, plus every blob your application holds in `production` (or `prod`) |
 | write | your own scope only |
 | release a hold | your own holds only |
 | release a whole scope | a non-production scope: your own, or any for the operator |
 | collect (gc) | the operator only |
 
-The first row is the point of the design, and it is also its boundary: a certificate for
-`anything@dev` can list and download every production blob and its metadata, and see which scopes
-hold a blob. Issue certificates only to applications you would trust with production's files, or
-run a separate deployment per trust boundary.
+The first row is the point of the design, and it is also its boundary: a certificate for `shop@dev`
+can list and download every production blob of `shop`, and nothing of any other application. Issue a
+development certificate only where you would trust it with that application's production files, or
+run a separate deployment.
 
 ## Blobs and holds
 
