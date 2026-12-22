@@ -113,6 +113,10 @@ unreachable.
   window can lose its object, leaving a blob that answers 500 on download.
 - Uploads and downloads are held whole in memory, and compression (zstd level 22) runs in the
   request; there is no size limit in the service — set one in the proxy.
+- Every answer carries `X-Request-ID`, a W3C trace ID, and every line the service logs starts with the same ID and
+  with the region, host, process and thread that served it. A valid `traceparent` on the request is kept and passed on
+  to the tenant lookup. Set `OTEL_RESOURCE_ATTRIBUTES=cloud.region=<region>,host.name=<host>` to name the two; nothing
+  is sent anywhere.
 - The audit log records the caller's `uploaded_by` label on upload, the blob's holder rather than
   the reader on download, and `system` for gc.
 - `Content-Disposition` carries the stored filename unescaped.

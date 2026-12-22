@@ -2,7 +2,7 @@ FROM python:3.12-slim AS base
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py .
+COPY main.py trace.py .
 
 # The tests and the demo's certificate maker: docker compose builds this with `target: test`.
 FROM base AS test

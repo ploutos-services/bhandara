@@ -16,6 +16,8 @@ from botocore.config import Config
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
+import trace
+
 DB_DSN    = os.environ["STORAGE_DB_DSN"]
 MINIO_URL = os.environ.get("MINIO_URL", "http://localhost:9000")
 MINIO_KEY = os.environ["MINIO_ACCESS_KEY"]
@@ -71,6 +73,7 @@ class _RedactTokenFilter(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_RedactTokenFilter())
 
 app = FastAPI(title="Storage Service")
+trace.install(app)          # one trace ID in every answer (X-Request-ID) and on every line logged
 
 
 def _running_commit() -> str:
@@ -357,7 +360,8 @@ def _destination_for_tenant(tenant: str) -> str:
             "tenant= needs the tenant lookup and STORAGE_TENANT_LOOKUP_URL is not set; "
             "send destination=<name> instead"))
     try:
-        with urllib.request.urlopen(TENANT_LOOKUP_URL, timeout=5) as r:
+        ask = urllib.request.Request(TENANT_LOOKUP_URL, headers=trace.headers())
+        with urllib.request.urlopen(ask, timeout=5) as r:
             rows = json.load(r)["rows"]
     except Exception as e:  # unreachable, non-200, not the lookup's shape
         raise HTTPException(status_code=503, detail=(
