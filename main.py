@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -42,6 +43,25 @@ TENANT_LOOKUP_URL = os.environ.get("STORAGE_TENANT_LOOKUP_URL", "")
 # must SET it from a verified chain and CLEAR it on every request without one; see
 # docs/identity-from-a-trusted-proxy.md.
 IDENTITY_HEADER = os.environ.get("STORAGE_IDENTITY_HEADER", "X-Client-Identity")
+
+# WHO MAY SPEAK FOR A CALLER. With STORAGE_PROXY_KEY_FILE set, the identity header is believed only on a request that
+# also carries the key in that file, which the proxy adds: another process on this host can reach the port, and can no
+# longer type an identity. The file holds the key (64 hex digits) alone or inside the proxy's own configuration line.
+# A file that is named and holds no key stops the service: it must not start believing everybody.
+PROXY_KEY_HEADER = os.environ.get("STORAGE_PROXY_KEY_HEADER", "X-Proxy-Key")
+
+
+def _read_proxy_key(path: str) -> str:
+    if not path:
+        return ""
+    with open(path, encoding="ascii") as fh:
+        found = re.findall(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", fh.read())
+    if len(found) != 1:
+        raise RuntimeError(f"STORAGE_PROXY_KEY_FILE {path}: expected one key of 64 hex digits, found {len(found)}")
+    return found[0]
+
+
+PROXY_KEY = _read_proxy_key(os.environ.get("STORAGE_PROXY_KEY_FILE", ""))
 # Every caller presents a client certificate and the service reads WHO from its CN; there are no
 # tokens. A token map would let anyone holding a token act as its system; a certificate's CN states
 # the claim and its private key proves it, and the service holds neither. Adding a caller means
@@ -202,8 +222,8 @@ NO_CERTIFICATE = ("this service takes a client certificate, not a bearer token �
 # subject CN here in IDENTITY_HEADER, shaped ``application@environment``. The
 # proxy SETS OR CLEARS the header on every proxied request, so it cannot arrive
 # from a caller outside this box. A process already ON this box could forge it
-# against the loopback listener — but such a process can read the service's
-# configuration anyway, so the header widens nothing.
+# against the loopback listener, unless STORAGE_PROXY_KEY_FILE is set: then the
+# header is believed only beside the key the proxy adds.
 #
 # THE MODEL, enforced here:
 #     identity = (application, environment)
@@ -277,6 +297,8 @@ def caller_context(request: Request) -> Caller:
     means exactly one thing — no certificate was presented — and it is refused with the sentence
     that says what to bring.
     """
+    if PROXY_KEY and not hmac.compare_digest(request.headers.get(PROXY_KEY_HEADER, "").encode(), PROXY_KEY.encode()):
+        raise HTTPException(status_code=401, detail="this request did not come through the service's proxy")
     ident = request.headers.get(IDENTITY_HEADER, "").strip()
     if not ident:
         raise HTTPException(status_code=401, detail=NO_CERTIFICATE)

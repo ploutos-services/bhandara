@@ -12,8 +12,14 @@ types `X-Client-Identity: CN=someone@production` into a request without a certif
 service with an empty header and is refused with 401.
 
 The service must be reachable only through the proxy: bind it to loopback or a private network.
-Anything that can reach the service directly can forge the header — including another user's process
-on the same host, so on a shared host put the service in its own network namespace or container.
+Anything that can reach the service directly can forge the header, another user's process on the
+same host included. On a shared host, give the proxy a key: put 64 random hex digits (`openssl rand
+-hex 32`) in a file only root reads, name it in `STORAGE_PROXY_KEY_FILE`, and have the proxy send it
+with every request in `X-Proxy-Key` (`STORAGE_PROXY_KEY_HEADER` names another header). The service
+then answers 401 to any identity that arrives without the key, and it does not start when the file
+is named and holds no key. The file may be the proxy's own include, for nginx:
+
+    proxy_set_header X-Proxy-Key "<the 64 digits>";
 
 ## The CA
 
