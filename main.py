@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import re
+import urllib.parse
 import urllib.request
 import uuid as _uuid
 from typing import Optional
@@ -402,6 +403,14 @@ def _resolve_destination(destination: str, tenant: str) -> str:
     return _destination_for_tenant(tenant) if tenant else destination
 
 
+def _attachment(name: str) -> str:
+    """The Content-Disposition of a download. A header holds Latin-1 only, so a name with anything but plain
+    characters also travels whole in ``filename*`` (RFC 6266), with a plain stand-in beside it."""
+    plain = re.sub(r'[^\x20-\x7e]|["\\]', "_", name)
+    whole = "" if plain == name else f"; filename*=UTF-8''{urllib.parse.quote(name, safe='')}"
+    return f'attachment; filename="{plain}"{whole}'
+
+
 def _blob_download_response(conn, *, audit_key, bucket, object_key, compression,
                             original_filename, content_type, system_id, detail=None):
     """Fetch bytes for a resolved ``(bucket, object_key)``, decompress if needed,
@@ -411,15 +420,15 @@ def _blob_download_response(conn, *, audit_key, bucket, object_key, compression,
     data = obj["Body"].read()
     if compression == "zstd":
         data = zstandard.ZstdDecompressor().decompress(data)
+    disposition = _attachment(original_filename or "download")   # before the record: only a file that can be sent is recorded
     with conn.cursor() as cur:
         audit(cur, audit_key, "download", system_id or "system", detail or {})
     conn.commit()
-    filename = original_filename or "download"
     ctype = content_type or "application/octet-stream"
     return Response(
         content=data,
         media_type=ctype,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": disposition},
     )
 
 
